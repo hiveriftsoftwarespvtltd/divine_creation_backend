@@ -28,8 +28,26 @@ export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Get()
-  async findAll(@Query('category') category?: string) {
-    return this.productsService.findAll(category);
+  async findAll(
+    @Query('category') category?: string,
+    @Query('featured') featured?: string,
+    @Query('isOurProduct') isOurProduct?: string,
+    @Query('limit') limit?: string,
+    @Query('summary') summary?: string,
+  ) {
+    const parsedLimit = limit ? parseInt(limit, 10) : undefined;
+    return this.productsService.findAll({
+      category,
+      featured: featured !== undefined ? featured === 'true' : undefined,
+      isOurProduct: isOurProduct !== undefined ? isOurProduct === 'true' : undefined,
+      limit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined,
+      summary: summary === 'true',
+    });
+  }
+
+  @Get('counts/by-category')
+  async getCategoryCounts() {
+    return this.productsService.getCategoryCounts();
   }
 
   @Get(':id')

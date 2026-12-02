@@ -19,8 +19,17 @@ export class AuthService implements OnModuleInit {
   }
 
   async seedAdminUser() {
-    const adminEmail = (this.configService.get<string>('ADMIN_EMAIL') || 'vineetvineet8006@gmail.com').toLowerCase();
-    const adminPassword = this.configService.get<string>('ADMIN_PASSWORD') || '123456';
+    const rawEmail = this.configService.get<string>('ADMIN_EMAIL');
+    const adminPassword = this.configService.get<string>('ADMIN_PASSWORD');
+
+    if (!rawEmail || !adminPassword) {
+      console.warn('[AuthService] ADMIN_EMAIL or ADMIN_PASSWORD not set in .env; skipping admin sync.');
+      return;
+    }
+
+    const adminEmail = rawEmail.trim().toLowerCase();
+
+    await this.userModel.deleteMany({ role: 'admin', email: { $ne: adminEmail } });
 
     const existingAdmin = await this.userModel.findOne({ email: adminEmail });
     if (!existingAdmin) {
@@ -33,13 +42,20 @@ export class AuthService implements OnModuleInit {
       await newAdmin.save();
       console.log(`[AuthService] Seeded default admin user: ${adminEmail}`);
     } else {
-      console.log(`[AuthService] Admin user already exists: ${adminEmail}`);
+      const passwordMatches = await bcrypt.compare(adminPassword, existingAdmin.passwordHash);
+      if (!passwordMatches) {
+        existingAdmin.passwordHash = await bcrypt.hash(adminPassword, 10);
+        await existingAdmin.save();
+        console.log(`[AuthService] Updated admin password for: ${adminEmail}`);
+      } else {
+        console.log(`[AuthService] Admin user already exists: ${adminEmail}`);
+      }
     }
   }
 
   async login(loginDto: any) {
     const { email, password } = loginDto;
-    const user = await this.userModel.findOne({ email: email.toLowerCase() });
+    const user = await this.userModel.findOne({ email: String(email || '').trim().toLowerCase() });
 
     if (!user) {
       throw new UnauthorizedException('Invalid credentials');

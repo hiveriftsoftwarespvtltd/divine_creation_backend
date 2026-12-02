@@ -6,11 +6,12 @@ try {
         -Uri "http://localhost:9003/api/v1/auth/login" `
         -Method POST `
         -ContentType "application/json" `
-        -Body '{"email":"vineetvineet8006@gmail.com","password":"123456"}' `
+        -Body '{"email":"info@divinecreations.com","password":"divi@1234"}' `
         -ErrorAction Stop
     $token = $loginRes.access_token
     Write-Host "Login OK"
-} catch {
+}
+catch {
     Write-Host "Login failed: $($_.Exception.Message)"
     exit 1
 }
@@ -57,7 +58,8 @@ foreach ($cat in $cats) {
             -Body $body `
             -ErrorAction Stop
         Write-Host "Added Category: $($result.name)"
-    } catch {
+    }
+    catch {
         Write-Host "Failed '$cat': $($_.Exception.Message)"
     }
 }

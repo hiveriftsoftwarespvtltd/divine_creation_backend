@@ -3,17 +3,98 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Product } from './schemas/product.schema';
 
+export interface ProductQueryOptions {
+  category?: string;
+  featured?: boolean;
+  isOurProduct?: boolean;
+  limit?: number;
+  summary?: boolean;
+}
+
+const SUMMARY_PROJECTION = '_id title image category material type tags brand featured isOurProduct';
+const CACHE_TTL_MS = 60 * 1000;
+
 @Injectable()
 export class ProductsService {
+  private queryCache = new Map<string, { data: any; expiresAt: number }>();
+
   constructor(@InjectModel(Product.name) private productModel: Model<Product>) {}
 
-  async findAll(category?: string): Promise<Product[]> {
-    const filter = category ? { category } : {};
-    return this.productModel.find(filter).exec();
+  private invalidateCache() {
+    this.queryCache.clear();
   }
 
-  async findOne(id: string): Promise<Product> {
-    const product = await this.productModel.findById(id).exec();
+  private getCached<T>(key: string): T | null {
+    const entry = this.queryCache.get(key);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      this.queryCache.delete(key);
+      return null;
+    }
+    return entry.data as T;
+  }
+
+  private setCached(key: string, data: any) {
+    this.queryCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+  }
+
+  async findAll(optionsOrCategory?: string | ProductQueryOptions): Promise<any[]> {
+    const opts: ProductQueryOptions =
+      typeof optionsOrCategory === 'string'
+        ? { category: optionsOrCategory }
+        : optionsOrCategory || {};
+
+    const cacheKey = `findAll:${JSON.stringify(opts)}`;
+    const cached = this.getCached<any[]>(cacheKey);
+    if (cached) return cached;
+
+    const filter: any = {};
+    if (opts.category && opts.category.trim() && opts.category.trim().toLowerCase() !== 'all') {
+      const escaped = opts.category.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.category = new RegExp(`^${escaped}$`, 'i');
+    }
+    if (opts.featured !== undefined) {
+      filter.featured = opts.featured;
+    }
+    if (opts.isOurProduct !== undefined) {
+      filter.isOurProduct = opts.isOurProduct;
+    }
+
+    let query = this.productModel.find(filter);
+    if (opts.summary) {
+      query = query.select(SUMMARY_PROJECTION);
+    }
+    if (opts.limit && opts.limit > 0) {
+      query = query.limit(opts.limit);
+    }
+
+    const result = await query.lean().exec();
+    this.setCached(cacheKey, result);
+    return result;
+  }
+
+  async getCategoryCounts(): Promise<Record<string, number>> {
+    const cacheKey = 'categoryCounts';
+    const cached = this.getCached<Record<string, number>>(cacheKey);
+    if (cached) return cached;
+
+    const rows = await this.productModel
+      .aggregate([{ $group: { _id: '$category', count: { $sum: 1 } } }])
+      .exec();
+
+    const counts: Record<string, number> = {};
+    for (const row of rows) {
+      if (row._id) {
+        const key = String(row._id).trim();
+        counts[key] = (counts[key] || 0) + row.count;
+      }
+    }
+    this.setCached(cacheKey, counts);
+    return counts;
+  }
+
+  async findOne(id: string): Promise<any> {
+    const product = await this.productModel.findById(id).lean().exec();
     if (!product) {
       throw new NotFoundException('Product not found');
     }
@@ -22,7 +103,9 @@ export class ProductsService {
 
   async create(createDto: any): Promise<Product> {
     const created = new this.productModel(createDto);
-    return created.save();
+    const saved = await created.save();
+    this.invalidateCache();
+    return saved;
   }
 
   async update(id: string, updateDto: any): Promise<Product> {
@@ -30,6 +113,7 @@ export class ProductsService {
     if (!updated) {
       throw new NotFoundException('Product not found');
     }
+    this.invalidateCache();
     return updated;
   }
 
@@ -38,6 +122,7 @@ export class ProductsService {
     if (!result) {
       throw new NotFoundException('Product not found');
     }
+    this.invalidateCache();
     return result;
   }
 }

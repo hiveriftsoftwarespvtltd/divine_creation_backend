@@ -8,12 +8,13 @@ for ($i = 1; $i -le $maxTries; $i++) {
             -Uri "http://localhost:9003/api/v1/auth/login" `
             -Method POST `
             -ContentType "application/json" `
-            -Body '{"email":"vineetvineet8006@gmail.com","password":"123456"}' `
+            -Body '{"email":"info@divinecreations.com","password":"divi@1234"}' `
             -ErrorAction Stop
         $token = $r.access_token
         Write-Host "Login OK on attempt $i"
         break
-    } catch {
+    }
+    catch {
         Write-Host "Attempt $i failed, retrying in 5s..."
         Start-Sleep -Seconds 5
     }
@@ -50,7 +51,8 @@ foreach ($cat in $categories) {
             -Body $body `
             -ErrorAction Stop
         Write-Host "Added: $($result.name)"
-    } catch {
+    }
+    catch {
         Write-Host "Failed '$cat': $($_.Exception.Message)"
     }
 }
