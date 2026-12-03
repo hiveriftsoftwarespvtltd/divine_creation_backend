@@ -5,6 +5,7 @@ import { Product } from './schemas/product.schema';
 
 export interface ProductQueryOptions {
   category?: string;
+  search?: string;
   featured?: boolean;
   isOurProduct?: boolean;
   limit?: number;
@@ -52,6 +53,19 @@ export class ProductsService {
     if (opts.category && opts.category.trim() && opts.category.trim().toLowerCase() !== 'all') {
       const escaped = opts.category.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.category = new RegExp(`^${escaped}$`, 'i');
+    }
+    if (opts.search && opts.search.trim()) {
+      const escapedSearch = opts.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRegex = new RegExp(escapedSearch, 'i');
+      filter.$or = [
+        { title: searchRegex },
+        { category: searchRegex },
+        { material: searchRegex },
+        { type: searchRegex },
+        { brand: searchRegex },
+        { tags: searchRegex },
+        { description: searchRegex },
+      ];
     }
     if (opts.featured !== undefined) {
       filter.featured = opts.featured;

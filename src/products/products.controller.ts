@@ -30,6 +30,7 @@ export class ProductsController {
   @Get()
   async findAll(
     @Query('category') category?: string,
+    @Query('search') search?: string,
     @Query('featured') featured?: string,
     @Query('isOurProduct') isOurProduct?: string,
     @Query('limit') limit?: string,
@@ -38,6 +39,7 @@ export class ProductsController {
     const parsedLimit = limit ? parseInt(limit, 10) : undefined;
     return this.productsService.findAll({
       category,
+      search,
       featured: featured !== undefined ? featured === 'true' : undefined,
       isOurProduct: isOurProduct !== undefined ? isOurProduct === 'true' : undefined,
       limit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined,
