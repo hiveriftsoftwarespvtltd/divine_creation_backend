@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Product } from './schemas/product.schema';
@@ -13,13 +13,19 @@ export interface ProductQueryOptions {
 }
 
 const SUMMARY_PROJECTION = '_id title image category material type tags brand featured isOurProduct';
-const CACHE_TTL_MS = 60 * 1000;
+const CACHE_TTL_MS = 5 * 60 * 1000;
 
 @Injectable()
-export class ProductsService {
+export class ProductsService implements OnModuleInit {
   private queryCache = new Map<string, { data: any; expiresAt: number }>();
+  private inFlight = new Map<string, Promise<any>>();
 
   constructor(@InjectModel(Product.name) private productModel: Model<Product>) {}
+
+  onModuleInit() {
+    // Warm category counts and full catalog cache in background without blocking boot
+    Promise.allSettled([this.getCategoryCounts(), this.findAll({})]).catch(() => {});
+  }
 
   private invalidateCache() {
     this.queryCache.clear();
@@ -49,6 +55,10 @@ export class ProductsService {
     const cached = this.getCached<any[]>(cacheKey);
     if (cached) return cached;
 
+    if (this.inFlight.has(cacheKey)) {
+      return this.inFlight.get(cacheKey);
+    }
+
     const filter: any = {};
     if (opts.category && opts.category.trim() && opts.category.trim().toLowerCase() !== 'all') {
       const escaped = opts.category.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -74,7 +84,7 @@ export class ProductsService {
       filter.isOurProduct = opts.isOurProduct;
     }
 
-    let query = this.productModel.find(filter);
+    let query = this.productModel.find(filter).batchSize(2000);
     if (opts.summary) {
       query = query.select(SUMMARY_PROJECTION);
     }
@@ -82,9 +92,19 @@ export class ProductsService {
       query = query.limit(opts.limit);
     }
 
-    const result = await query.lean().exec();
-    this.setCached(cacheKey, result);
-    return result;
+    const promise = query
+      .lean()
+      .exec()
+      .then((result) => {
+        this.setCached(cacheKey, result);
+        return result;
+      })
+      .finally(() => {
+        this.inFlight.delete(cacheKey);
+      });
+
+    this.inFlight.set(cacheKey, promise);
+    return promise;
   }
 
   async getCategoryCounts(): Promise<Record<string, number>> {
